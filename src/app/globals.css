@@ -1,0 +1,32 @@
+:root {
+  color-scheme: dark;
+}
+
+html, body {
+  height: 100%;
+  background: #0b0f14;
+  color: #e6edf3;
+}
+
+a {
+  color: #7aa2ff;
+}
+
+a:visited {
+  color: #a48bff;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid #1f2a37;
+}
+
+input, textarea {
+  background: #0f1620;
+  color: #e6edf3;
+  border: 1px solid #223043 !important;
+}
+
+button {
+  cursor: pointer;
+}

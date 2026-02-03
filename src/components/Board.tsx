@@ -1,0 +1,197 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+
+type Status = 'backlog' | 'in_progress' | 'review' | 'done';
+
+type Task = {
+  id: string;
+  title: string;
+  status: Status;
+  createdAt: string;
+  updatedAt: string;
+  source?: string;
+  details?: string;
+};
+
+const COLUMNS: Array<{ key: Status; label: string }> = [
+  { key: 'backlog', label: 'Backlog' },
+  { key: 'in_progress', label: 'In Progress' },
+  { key: 'review', label: 'Review' },
+  { key: 'done', label: 'Done' },
+];
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export default function Board() {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [recurring, setRecurring] = useState<string[]>([]);
+  const [title, setTitle] = useState('');
+  const [details, setDetails] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const grouped = useMemo(() => {
+    const map: Record<Status, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
+    for (const t of tasks) map[t.status].push(t);
+    for (const k of Object.keys(map) as Status[]) {
+      map[k].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+    return map;
+  }, [tasks]);
+
+  async function refresh() {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api<{ tasks: Task[] }>('/api/tasks');
+      setTasks(data.tasks);
+
+      // recurring (cron jobs)
+      const r = await fetch('/api/recurring');
+      if (r.ok) {
+        const j: any = await r.json();
+        if (j?.mode === 'text' && Array.isArray(j.lines)) {
+          setRecurring(j.lines);
+        } else {
+          setRecurring([]);
+        }
+      } else {
+        setRecurring([]);
+      }
+    } catch (e: any) {
+      setError(e?.message ?? String(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function addTask() {
+    if (!title.trim()) return;
+    const payload = { title: title.trim(), details: details.trim() || undefined };
+    setTitle('');
+    setDetails('');
+    await api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
+    await refresh();
+  }
+
+  async function moveTask(id: string, status: Status) {
+    await api(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+    await refresh();
+  }
+
+  async function toggleDone(t: Task) {
+    const next: Status = t.status === 'done' ? 'backlog' : 'done';
+    await moveTask(t.id, next);
+  }
+
+  return (
+    <section>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 8, maxWidth: 1100 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="New task title…"
+            style={{ flex: '1 1 380px', padding: 10, border: '1px solid #223043', borderRadius: 8 }}
+          />
+          <button
+            onClick={addTask}
+            style={{ padding: '10px 14px', border: '1px solid #223043', borderRadius: 8, background: '#111827', color: '#e6edf3' }}
+          >
+            Add
+          </button>
+          <button
+            onClick={refresh}
+            style={{ padding: '10px 14px', border: '1px solid #223043', borderRadius: 8, background: '#0f1620', color: '#e6edf3' }}
+          >
+            Refresh
+          </button>
+        </div>
+        <textarea
+          value={details}
+          onChange={(e) => setDetails(e.target.value)}
+          placeholder="Optional details/context…"
+          rows={3}
+          style={{ padding: 10, border: '1px solid #ccc', borderRadius: 8, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
+        />
+      </div>
+
+      {error ? (
+        <p style={{ color: '#ff6b6b' }}>Error: {error}</p>
+      ) : null}
+
+      {loading ? <p style={{ color: '#9aa4b2' }}>Loading…</p> : null}
+
+      <div style={{ marginTop: 14, border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0f1620' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <div style={{ fontWeight: 700 }}>Recurring (cron jobs)</div>
+          <div style={{ fontSize: 12, color: '#9aa4b2' }}>from openclaw cron list</div>
+        </div>
+        {recurring.length ? (
+          <pre style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontSize: 12, color: '#cbd5e1' }}>
+            {recurring.join('\n')}
+          </pre>
+        ) : (
+          <div style={{ marginTop: 8, fontSize: 12, color: '#9aa4b2' }}>No data yet. Click Refresh.</div>
+        )}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))', gap: 12, marginTop: 16 }}>
+        {COLUMNS.map((c) => (
+          <div key={c.key} style={{ border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0f1620' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <h2 style={{ margin: 0, fontSize: 16 }}>{c.label}</h2>
+              <span style={{ fontSize: 12, color: '#9aa4b2' }}>{grouped[c.key].length}</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+              {grouped[c.key].map((t) => (
+                <div key={t.id} style={{ border: '1px solid #223043', borderRadius: 10, padding: 10, background: '#0b0f14' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ fontWeight: 600 }}>{t.title}</div>
+                    <button
+                      onClick={() => toggleDone(t)}
+                      style={{ border: '1px solid #223043', borderRadius: 8, background: '#0f1620', color: '#e6edf3', padding: '4px 8px', fontSize: 12 }}
+                      title={t.status === 'done' ? 'Mark not done' : 'Mark done'}
+                    >
+                      {t.status === 'done' ? '↩︎' : '✓'}
+                    </button>
+                  </div>
+                  {t.source ? <div style={{ fontSize: 12, color: '#9aa4b2', marginTop: 4 }}>source: {t.source}</div> : null}
+                  {t.details ? (
+                    <pre style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontSize: 12, color: '#cbd5e1' }}>{t.details}</pre>
+                  ) : null}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+                    {COLUMNS.filter((x) => x.key !== t.status).map((x) => (
+                      <button
+                        key={x.key}
+                        onClick={() => moveTask(t.id, x.key)}
+                        style={{ border: '1px solid #223043', borderRadius: 8, background: '#0f1620', color: '#e6edf3', padding: '4px 8px', fontSize: 12 }}
+                      >
+                        Move → {x.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#748094', marginTop: 8 }}>
+                    updated {new Date(t.updatedAt).toLocaleString('en-US', { timeZone: 'America/Chicago' })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,36 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum TaskStatus {
+  backlog
+  in_progress
+  review
+  done
+}
+
+model Task {
+  id        String     @id @default(cuid())
+  title     String
+  details   String?
+  status    TaskStatus @default(backlog)
+  source    String?    // manual, git, openclaw-cron, openclaw-logs, email
+  // Dedupe key produced by collectors
+  fingerprint String?  @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model IngestRun {
+  id        String   @id @default(cuid())
+  created   Int
+  skipped   Int
+  errors    Int
+  notesJson String
+  ranAt     DateTime @default(now())
+}
