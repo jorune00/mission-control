@@ -12,65 +12,46 @@ type CronRow = {
   status: string;
 };
 
-function findColStarts(headerLine: string, labels: string[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  const lower = headerLine.toLowerCase();
-  for (const l of labels) {
-    const i = lower.indexOf(l.toLowerCase());
-    out[l] = i;
-  }
-  return out;
+type CronListJson = {
+  jobs: Array<{
+    id: string;
+    name?: string;
+    schedule: any;
+    state?: {
+      lastRunAtMs?: number;
+      nextRunAtMs?: number;
+      lastStatus?: string;
+    };
+  }>;
+};
+
+function fmtWhen(ms?: number): string {
+  if (!ms) return '-';
+  const d = new Date(ms);
+  // keep it compact and sortable
+  return d.toISOString().replace('T', ' ').replace(/:\d\d\.\d\d\dZ$/, 'Z');
 }
 
-function slice(line: string, start: number, end?: number): string {
-  if (start < 0) return '';
-  const s = line.slice(start, end === undefined ? undefined : Math.max(start, end));
-  return s.trim();
+function fmtSchedule(s: any): string {
+  if (!s || typeof s !== 'object') return '';
+  if (s.kind === 'at') return `at ${fmtWhen(s.atMs)}`;
+  if (s.kind === 'every') return `every ${Math.round((s.everyMs ?? 0) / 60000)}m`;
+  if (s.kind === 'cron') return `cron ${s.expr}${s.tz ? ` @ ${s.tz}` : ''}`;
+  return String(s.kind ?? '');
 }
 
 export async function GET() {
   try {
-    const { stdout, stderr } = await pexecFile('openclaw', ['cron', 'list']);
-    const text = `${stdout}${stderr ? '\n' + stderr : ''}`.trim();
-    if (!text) return NextResponse.json({ ok: true, rows: [] as CronRow[] });
+    const { stdout } = await pexecFile('openclaw', ['cron', 'list', '--json']);
+    const data = JSON.parse(stdout) as CronListJson;
 
-    const lines = text.split('\n').filter((l) => l.trim());
-    const headerIdx = lines.findIndex((l) => /\bname\b/i.test(l) && /\bschedule\b/i.test(l));
-
-    // If we can’t find a header, just return nothing rather than raw noise.
-    if (headerIdx === -1) return NextResponse.json({ ok: true, rows: [] as CronRow[] });
-
-    const headerLine = lines[headerIdx];
-    const starts = findColStarts(headerLine, ['Name', 'Schedule', 'Next', 'Last', 'Status', 'Target']);
-
-    const sName = starts['Name'];
-    const sSchedule = starts['Schedule'];
-    const sNext = starts['Next'];
-    const sLast = starts['Last'];
-    const sStatus = starts['Status'];
-    const sTarget = starts['Target'];
-
-    // If any required column is missing, bail out cleanly.
-    if ([sName, sSchedule, sNext, sLast, sStatus, sTarget].some((n) => n < 0)) {
-      return NextResponse.json({ ok: true, rows: [] as CronRow[] });
-    }
-
-    const rows: CronRow[] = [];
-    for (const l of lines.slice(headerIdx + 1)) {
-      const trimmed = l.trim();
-      if (!trimmed) continue;
-      if (/^[-=]{3,}$/.test(trimmed)) continue;
-
-      // Fixed-width slice by header column start positions.
-      const name = slice(l, sName, sSchedule);
-      const schedule = slice(l, sSchedule, sNext);
-      const next = slice(l, sNext, sLast);
-      const last = slice(l, sLast, sStatus);
-      const status = slice(l, sStatus, sTarget);
-
-      if (!name && !schedule) continue;
-      rows.push({ name, schedule, next, last, status });
-    }
+    const rows: CronRow[] = (data.jobs ?? []).map((j) => ({
+      name: j.name ?? j.id,
+      schedule: fmtSchedule(j.schedule),
+      next: fmtWhen(j.state?.nextRunAtMs),
+      last: fmtWhen(j.state?.lastRunAtMs),
+      status: j.state?.lastStatus ?? '-',
+    }));
 
     return NextResponse.json({ ok: true, rows });
   } catch (e: any) {
