@@ -37,6 +37,7 @@ export default function Board() {
   const [details, setDetails] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const grouped = useMemo(() => {
     const map: Record<Status, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
@@ -156,38 +157,91 @@ export default function Board() {
               <span style={{ fontSize: 12, color: '#9aa4b2' }}>{grouped[c.key].length}</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-              {grouped[c.key].map((t) => (
-                <div key={t.id} style={{ border: '1px solid #223043', borderRadius: 10, padding: 10, background: '#0b0f14' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                    <div style={{ fontWeight: 600 }}>{t.title}</div>
-                    <button
-                      onClick={() => toggleDone(t)}
-                      style={{ border: '1px solid #223043', borderRadius: 8, background: '#0f1620', color: '#e6edf3', padding: '4px 8px', fontSize: 12 }}
-                      title={t.status === 'done' ? 'Mark not done' : 'Mark done'}
-                    >
-                      {t.status === 'done' ? '↩︎' : '✓'}
-                    </button>
-                  </div>
-                  {t.source ? <div style={{ fontSize: 12, color: '#9aa4b2', marginTop: 4 }}>source: {t.source}</div> : null}
-                  {t.details ? (
-                    <pre style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontSize: 12, color: '#cbd5e1' }}>{t.details}</pre>
-                  ) : null}
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
-                    {COLUMNS.filter((x) => x.key !== t.status).map((x) => (
-                      <button
-                        key={x.key}
-                        onClick={() => moveTask(t.id, x.key)}
-                        style={{ border: '1px solid #223043', borderRadius: 8, background: '#0f1620', color: '#e6edf3', padding: '4px 8px', fontSize: 12 }}
+              {grouped[c.key].map((t) => {
+                const isOpen = openId === t.id;
+                return (
+                  <div key={t.id} style={{ border: '1px solid #223043', borderRadius: 12, padding: 12, background: '#0b0f14' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 650, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.title}</div>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+                          {t.source ? (
+                            <span
+                              style={{
+                                fontSize: 11,
+                                color: '#cbd5e1',
+                                border: '1px solid #223043',
+                                background: '#0f1620',
+                                padding: '2px 6px',
+                                borderRadius: 999,
+                              }}
+                            >
+                              {t.source}
+                            </span>
+                          ) : null}
+                          <span style={{ fontSize: 11, color: '#748094' }}>
+                            {new Date(t.updatedAt).toLocaleString('en-US', { timeZone: 'America/Chicago' })}
+                          </span>
+                        </div>
+                        {t.details ? (
+                          <div style={{ marginTop: 8, fontSize: 12, color: '#9aa4b2', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2 as any, WebkitBoxOrient: 'vertical' as any }}>
+                            {t.details.replace(/\s+/g, ' ').trim()}
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {t.details ? (
+                          <button
+                            onClick={() => setOpenId(isOpen ? null : t.id)}
+                            style={{ border: '1px solid #223043', borderRadius: 10, background: '#0f1620', color: '#e6edf3', padding: '6px 10px', fontSize: 12 }}
+                          >
+                            {isOpen ? 'Hide' : 'Details'}
+                          </button>
+                        ) : null}
+                        <button
+                          onClick={() => toggleDone(t)}
+                          style={{ border: '1px solid #223043', borderRadius: 10, background: '#0f1620', color: '#e6edf3', padding: '6px 10px', fontSize: 12 }}
+                          title={t.status === 'done' ? 'Mark not done' : 'Mark done'}
+                        >
+                          {t.status === 'done' ? '↩︎' : '✓'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isOpen && t.details ? (
+                      <pre
+                        style={{
+                          whiteSpace: 'pre-wrap',
+                          margin: '10px 0 0',
+                          fontSize: 12,
+                          color: '#cbd5e1',
+                          background: '#0f1620',
+                          border: '1px solid #223043',
+                          borderRadius: 10,
+                          padding: 10,
+                          maxHeight: 260,
+                          overflow: 'auto',
+                        }}
                       >
-                        Move → {x.label}
-                      </button>
-                    ))}
+                        {t.details}
+                      </pre>
+                    ) : null}
+
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+                      {COLUMNS.filter((x) => x.key !== t.status).map((x) => (
+                        <button
+                          key={x.key}
+                          onClick={() => moveTask(t.id, x.key)}
+                          style={{ border: '1px solid #223043', borderRadius: 10, background: '#0f1620', color: '#e6edf3', padding: '6px 10px', fontSize: 12 }}
+                        >
+                          Move → {x.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 11, color: '#748094', marginTop: 8 }}>
-                    updated {new Date(t.updatedAt).toLocaleString('en-US', { timeZone: 'America/Chicago' })}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ))}
