@@ -12,9 +12,20 @@ type CronRow = {
   status: string;
 };
 
-function splitCols(line: string): string[] {
-  // openclaw cron list is a table; columns are separated by 2+ spaces
-  return line.trim().split(/\s{2,}/g).map((s) => s.trim());
+function findColStarts(headerLine: string, labels: string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  const lower = headerLine.toLowerCase();
+  for (const l of labels) {
+    const i = lower.indexOf(l.toLowerCase());
+    out[l] = i;
+  }
+  return out;
+}
+
+function slice(line: string, start: number, end?: number): string {
+  if (start < 0) return '';
+  const s = line.slice(start, end === undefined ? undefined : Math.max(start, end));
+  return s.trim();
 }
 
 export async function GET() {
@@ -29,27 +40,32 @@ export async function GET() {
     // If we can’t find a header, just return nothing rather than raw noise.
     if (headerIdx === -1) return NextResponse.json({ ok: true, rows: [] as CronRow[] });
 
-    const header = splitCols(lines[headerIdx]).map((h) => h.toLowerCase());
-    const col = (key: string) => header.findIndex((h) => h === key);
+    const headerLine = lines[headerIdx];
+    const starts = findColStarts(headerLine, ['Name', 'Schedule', 'Next', 'Last', 'Status']);
 
-    const iName = col('name');
-    const iSchedule = col('schedule');
-    const iNext = col('next');
-    const iLast = col('last');
-    const iStatus = col('status');
+    const sName = starts['Name'];
+    const sSchedule = starts['Schedule'];
+    const sNext = starts['Next'];
+    const sLast = starts['Last'];
+    const sStatus = starts['Status'];
+
+    // If any required column is missing, bail out cleanly.
+    if ([sName, sSchedule, sNext, sLast, sStatus].some((n) => n < 0)) {
+      return NextResponse.json({ ok: true, rows: [] as CronRow[] });
+    }
 
     const rows: CronRow[] = [];
     for (const l of lines.slice(headerIdx + 1)) {
-      if (/^[-=]{3,}$/.test(l.trim())) continue;
-      const cols = splitCols(l);
-      if (cols.length < 5) continue;
+      const trimmed = l.trim();
+      if (!trimmed) continue;
+      if (/^[-=]{3,}$/.test(trimmed)) continue;
 
-      const pick = (i: number) => (i >= 0 && i < cols.length ? cols[i] : '');
-      const name = pick(iName);
-      const schedule = pick(iSchedule);
-      const next = pick(iNext);
-      const last = pick(iLast);
-      const status = pick(iStatus);
+      // Fixed-width slice by header column start positions.
+      const name = slice(l, sName, sSchedule);
+      const schedule = slice(l, sSchedule, sNext);
+      const next = slice(l, sNext, sLast);
+      const last = slice(l, sLast, sStatus);
+      const status = slice(l, sStatus);
 
       if (!name && !schedule) continue;
       rows.push({ name, schedule, next, last, status });
