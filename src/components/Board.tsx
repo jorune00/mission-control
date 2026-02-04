@@ -39,14 +39,29 @@ export default function Board() {
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const grouped = useMemo(() => {
-    const map: Record<Status, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
-    for (const t of tasks) map[t.status].push(t);
-    for (const k of Object.keys(map) as Status[]) {
-      map[k].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const [showSystem, setShowSystem] = useState(false);
+
+  const { groupedHuman, groupedAlerts } = useMemo(() => {
+    const base: Record<Status, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
+    const human: Record<Status, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
+    const alerts: Record<Status, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
+
+    const isSystem = (t: Task) => !!(t.source && t.source !== 'manual');
+
+    for (const t of tasks) {
+      base[t.status].push(t);
+      (isSystem(t) ? alerts : human)[t.status].push(t);
     }
-    return map;
-  }, [tasks]);
+
+    const sortGroups = (m: Record<Status, Task[]>) => {
+      for (const k of Object.keys(m) as Status[]) m[k].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    };
+    sortGroups(base);
+    sortGroups(human);
+    sortGroups(alerts);
+
+    return { groupedHuman: showSystem ? base : human, groupedAlerts: alerts };
+  }, [tasks, showSystem]);
 
   async function refresh() {
     setLoading(true);
@@ -100,7 +115,7 @@ export default function Board() {
   return (
     <section>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 8, maxWidth: 1100 }}>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -119,6 +134,10 @@ export default function Board() {
           >
             Refresh
           </button>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: '#9aa4b2', marginLeft: 4 }}>
+            <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} />
+            Show system/alert tasks
+          </label>
         </div>
         <textarea
           value={details}
@@ -154,10 +173,10 @@ export default function Board() {
           <div key={c.key} style={{ border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0f1620' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
               <h2 style={{ margin: 0, fontSize: 16 }}>{c.label}</h2>
-              <span style={{ fontSize: 12, color: '#9aa4b2' }}>{grouped[c.key].length}</span>
+              <span style={{ fontSize: 12, color: '#9aa4b2' }}>{groupedHuman[c.key].length}</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-              {grouped[c.key].map((t) => {
+              {groupedHuman[c.key].map((t) => {
                 const isOpen = openId === t.id;
                 return (
                   <div key={t.id} style={{ border: '1px solid #223043', borderRadius: 12, padding: 12, background: '#0b0f14' }}>
@@ -245,6 +264,95 @@ export default function Board() {
             </div>
           </div>
         ))}
+      </div>
+
+      <div style={{ marginTop: 18 }}>
+        <div style={{ fontWeight: 800, marginBottom: 8 }}>Alerts (system-generated)</div>
+        <div style={{ fontSize: 12, color: '#9aa4b2', marginBottom: 12 }}>
+          From collectors (openclaw logs/cron, git, email). These are separate from your normal task list.
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))', gap: 12 }}>
+          {COLUMNS.map((c) => (
+            <div key={c.key} style={{ border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0b0f14' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                <div style={{ fontWeight: 700 }}>{c.label}</div>
+                <span style={{ fontSize: 12, color: '#9aa4b2' }}>{groupedAlerts[c.key].length}</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                {groupedAlerts[c.key].map((t) => {
+                  const isOpen = openId === t.id;
+                  return (
+                    <div key={t.id} style={{ border: '1px solid #223043', borderRadius: 12, padding: 12, background: '#070a0f' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 650, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.title}</div>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+                            {t.source ? (
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  color: '#cbd5e1',
+                                  border: '1px solid #223043',
+                                  background: '#0f1620',
+                                  padding: '2px 6px',
+                                  borderRadius: 999,
+                                }}
+                              >
+                                {t.source}
+                              </span>
+                            ) : null}
+                            <span style={{ fontSize: 11, color: '#748094' }}>
+                              {new Date(t.updatedAt).toLocaleString('en-US', { timeZone: 'America/Chicago' })}
+                            </span>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          {t.details ? (
+                            <button
+                              onClick={() => setOpenId(isOpen ? null : t.id)}
+                              style={{ border: '1px solid #223043', borderRadius: 10, background: '#0f1620', color: '#e6edf3', padding: '6px 10px', fontSize: 12 }}
+                            >
+                              {isOpen ? 'Hide' : 'Details'}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      {isOpen && t.details ? (
+                        <pre
+                          style={{
+                            whiteSpace: 'pre-wrap',
+                            margin: '10px 0 0',
+                            fontSize: 12,
+                            color: '#cbd5e1',
+                            background: '#0f1620',
+                            border: '1px solid #223043',
+                            borderRadius: 10,
+                            padding: 10,
+                            maxHeight: 260,
+                            overflow: 'auto',
+                          }}
+                        >
+                          {t.details}
+                        </pre>
+                      ) : null}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+                        {COLUMNS.filter((x) => x.key !== t.status).map((x) => (
+                          <button
+                            key={x.key}
+                            onClick={() => moveTask(t.id, x.key)}
+                            style={{ border: '1px solid #223043', borderRadius: 10, background: '#0f1620', color: '#e6edf3', padding: '6px 10px', fontSize: 12 }}
+                          >
+                            Move → {x.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );
