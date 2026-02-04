@@ -4,28 +4,58 @@ import { promisify } from 'node:util';
 
 const pexecFile = promisify(execFile);
 
-function safeJsonParse(s: string): any | null {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return null;
-  }
+type CronRow = {
+  name: string;
+  schedule: string;
+  next: string;
+  last: string;
+  status: string;
+};
+
+function splitCols(line: string): string[] {
+  // openclaw cron list is a table; columns are separated by 2+ spaces
+  return line.trim().split(/\s{2,}/g).map((s) => s.trim());
 }
 
 export async function GET() {
-  // Best-effort: use `openclaw cron list` and return as text.
-  // If JSON output exists in your version, we’ll switch to it.
   try {
     const { stdout, stderr } = await pexecFile('openclaw', ['cron', 'list']);
     const text = `${stdout}${stderr ? '\n' + stderr : ''}`.trim();
+    if (!text) return NextResponse.json({ ok: true, rows: [] as CronRow[] });
 
-    // Try to parse if it looks like JSON
-    const asJson = safeJsonParse(text);
-    if (asJson) return NextResponse.json({ ok: true, mode: 'json', data: asJson });
+    const lines = text.split('\n').filter((l) => l.trim());
+    const headerIdx = lines.findIndex((l) => /\bname\b/i.test(l) && /\bschedule\b/i.test(l));
 
-    // Otherwise return raw lines
-    const lines = text ? text.split('\n') : [];
-    return NextResponse.json({ ok: true, mode: 'text', lines });
+    // If we can’t find a header, just return nothing rather than raw noise.
+    if (headerIdx === -1) return NextResponse.json({ ok: true, rows: [] as CronRow[] });
+
+    const header = splitCols(lines[headerIdx]).map((h) => h.toLowerCase());
+    const col = (key: string) => header.findIndex((h) => h === key);
+
+    const iName = col('name');
+    const iSchedule = col('schedule');
+    const iNext = col('next');
+    const iLast = col('last');
+    const iStatus = col('status');
+
+    const rows: CronRow[] = [];
+    for (const l of lines.slice(headerIdx + 1)) {
+      if (/^[-=]{3,}$/.test(l.trim())) continue;
+      const cols = splitCols(l);
+      if (cols.length < 5) continue;
+
+      const pick = (i: number) => (i >= 0 && i < cols.length ? cols[i] : '');
+      const name = pick(iName);
+      const schedule = pick(iSchedule);
+      const next = pick(iNext);
+      const last = pick(iLast);
+      const status = pick(iStatus);
+
+      if (!name && !schedule) continue;
+      rows.push({ name, schedule, next, last, status });
+    }
+
+    return NextResponse.json({ ok: true, rows });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: String(e?.message ?? e) }, { status: 500 });
   }

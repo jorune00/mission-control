@@ -14,6 +14,14 @@ type Task = {
   details?: string;
 };
 
+type CronRow = {
+  name: string;
+  schedule: string;
+  next: string;
+  last: string;
+  status: string;
+};
+
 const COLUMNS: Array<{ key: Status; label: string }> = [
   { key: 'backlog', label: 'Backlog' },
   { key: 'in_progress', label: 'In Progress' },
@@ -32,7 +40,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export default function Board() {
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [recurring, setRecurring] = useState<string[]>([]);
+  const [recurring, setRecurring] = useState<CronRow[]>([]);
+  const [todoImportTried, setTodoImportTried] = useState(false);
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
   const [loading, setLoading] = useState(true);
@@ -41,16 +50,17 @@ export default function Board() {
 
   const [showSystem, setShowSystem] = useState(false);
 
-  const { groupedHuman, groupedAlerts } = useMemo(() => {
+  const { groupedHuman, alertsList } = useMemo(() => {
     const base: Record<Status, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
     const human: Record<Status, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
-    const alerts: Record<Status, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
+    const alerts: Task[] = [];
 
     const isSystem = (t: Task) => !!(t.source && t.source !== 'manual');
 
     for (const t of tasks) {
       base[t.status].push(t);
-      (isSystem(t) ? alerts : human)[t.status].push(t);
+      if (isSystem(t)) alerts.push(t);
+      else human[t.status].push(t);
     }
 
     const sortGroups = (m: Record<Status, Task[]>) => {
@@ -58,9 +68,10 @@ export default function Board() {
     };
     sortGroups(base);
     sortGroups(human);
-    sortGroups(alerts);
 
-    return { groupedHuman: showSystem ? base : human, groupedAlerts: alerts };
+    alerts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    return { groupedHuman: showSystem ? base : human, alertsList: alerts };
   }, [tasks, showSystem]);
 
   async function refresh() {
@@ -70,15 +81,25 @@ export default function Board() {
       const data = await api<{ tasks: Task[] }>('/api/tasks');
       setTasks(data.tasks);
 
+      // If there are no human/manual tasks yet, import TODO.md once
+      const hasHuman = data.tasks.some((t) => !t.source || t.source === 'manual');
+      if (!hasHuman && !todoImportTried) {
+        setTodoImportTried(true);
+        try {
+          await api('/api/import/todo', { method: 'POST' });
+          const after = await api<{ tasks: Task[] }>('/api/tasks');
+          setTasks(after.tasks);
+        } catch {
+          // ignore
+        }
+      }
+
       // recurring (cron jobs)
       const r = await fetch('/api/recurring');
       if (r.ok) {
         const j: any = await r.json();
-        if (j?.mode === 'text' && Array.isArray(j.lines)) {
-          setRecurring(j.lines);
-        } else {
-          setRecurring([]);
-        }
+        if (Array.isArray(j?.rows)) setRecurring(j.rows);
+        else setRecurring([]);
       } else {
         setRecurring([]);
       }
@@ -144,7 +165,7 @@ export default function Board() {
           onChange={(e) => setDetails(e.target.value)}
           placeholder="Optional details/context…"
           rows={3}
-          style={{ padding: 10, border: '1px solid #ccc', borderRadius: 8, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
+          style={{ padding: 10, border: '1px solid #223043', borderRadius: 8, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
         />
       </div>
 
@@ -157,20 +178,42 @@ export default function Board() {
       <div style={{ marginTop: 14, border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0f1620' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <div style={{ fontWeight: 700 }}>Recurring (cron jobs)</div>
-          <div style={{ fontSize: 12, color: '#9aa4b2' }}>from openclaw cron list</div>
+          <div style={{ fontSize: 12, color: '#9aa4b2' }}>name • schedule • next • last • status</div>
         </div>
+
         {recurring.length ? (
-          <pre style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontSize: 12, color: '#cbd5e1' }}>
-            {recurring.join('\n')}
-          </pre>
+          <div style={{ overflowX: 'auto', marginTop: 8 }}>
+            <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, color: '#cbd5e1' }}>
+              <thead>
+                <tr>
+                  {['Name', 'Schedule', 'Next', 'Last', 'Status'].map((h) => (
+                    <th key={h} style={{ textAlign: 'left', padding: '8px 10px', borderBottom: '1px solid #223043', color: '#9aa4b2', fontWeight: 700 }}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {recurring.map((r, idx) => (
+                  <tr key={idx}>
+                    <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)' }}>{r.name}</td>
+                    <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)' }}>{r.schedule}</td>
+                    <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)' }}>{r.next}</td>
+                    <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)' }}>{r.last}</td>
+                    <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)' }}>{r.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
-          <div style={{ marginTop: 8, fontSize: 12, color: '#9aa4b2' }}>No data yet. Click Refresh.</div>
+          <div style={{ marginTop: 8, fontSize: 12, color: '#9aa4b2' }}>No recurring jobs found.</div>
         )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))', gap: 12, marginTop: 16 }}>
         {COLUMNS.map((c) => (
-          <div key={c.key} style={{ border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0f1620' }}>
+          <div key={c.key} style={{ border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0f1620', minHeight: 520 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
               <h2 style={{ margin: 0, fontSize: 16 }}>{c.label}</h2>
               <span style={{ fontSize: 12, color: '#9aa4b2' }}>{groupedHuman[c.key].length}</span>
@@ -271,87 +314,73 @@ export default function Board() {
         <div style={{ fontSize: 12, color: '#9aa4b2', marginBottom: 12 }}>
           From collectors (openclaw logs/cron, git, email). These are separate from your normal task list.
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))', gap: 12 }}>
-          {COLUMNS.map((c) => (
-            <div key={c.key} style={{ border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0b0f14' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                <div style={{ fontWeight: 700 }}>{c.label}</div>
-                <span style={{ fontSize: 12, color: '#9aa4b2' }}>{groupedAlerts[c.key].length}</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-                {groupedAlerts[c.key].map((t) => {
-                  const isOpen = openId === t.id;
-                  return (
-                    <div key={t.id} style={{ border: '1px solid #223043', borderRadius: 12, padding: 12, background: '#070a0f' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 650, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.title}</div>
-                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
-                            {t.source ? (
-                              <span
-                                style={{
-                                  fontSize: 11,
-                                  color: '#cbd5e1',
-                                  border: '1px solid #223043',
-                                  background: '#0f1620',
-                                  padding: '2px 6px',
-                                  borderRadius: 999,
-                                }}
-                              >
-                                {t.source}
-                              </span>
-                            ) : null}
-                            <span style={{ fontSize: 11, color: '#748094' }}>
-                              {new Date(t.updatedAt).toLocaleString('en-US', { timeZone: 'America/Chicago' })}
-                            </span>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                          {t.details ? (
-                            <button
-                              onClick={() => setOpenId(isOpen ? null : t.id)}
-                              style={{ border: '1px solid #223043', borderRadius: 10, background: '#0f1620', color: '#e6edf3', padding: '6px 10px', fontSize: 12 }}
-                            >
-                              {isOpen ? 'Hide' : 'Details'}
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                      {isOpen && t.details ? (
-                        <pre
-                          style={{
-                            whiteSpace: 'pre-wrap',
-                            margin: '10px 0 0',
-                            fontSize: 12,
-                            color: '#cbd5e1',
-                            background: '#0f1620',
-                            border: '1px solid #223043',
-                            borderRadius: 10,
-                            padding: 10,
-                            maxHeight: 260,
-                            overflow: 'auto',
-                          }}
-                        >
-                          {t.details}
-                        </pre>
-                      ) : null}
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
-                        {COLUMNS.filter((x) => x.key !== t.status).map((x) => (
-                          <button
-                            key={x.key}
-                            onClick={() => moveTask(t.id, x.key)}
-                            style={{ border: '1px solid #223043', borderRadius: 10, background: '#0f1620', color: '#e6edf3', padding: '6px 10px', fontSize: 12 }}
+        <div style={{ border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0b0f14' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <div style={{ fontWeight: 700 }}>Alerts</div>
+            <span style={{ fontSize: 12, color: '#9aa4b2' }}>{alertsList.length}</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+            {alertsList.map((t) => {
+              const isOpen = openId === t.id;
+              return (
+                <div key={t.id} style={{ border: '1px solid #223043', borderRadius: 12, padding: 12, background: '#070a0f' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 650, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.title}</div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+                        {t.source ? (
+                          <span
+                            style={{
+                              fontSize: 11,
+                              color: '#cbd5e1',
+                              border: '1px solid #223043',
+                              background: '#0f1620',
+                              padding: '2px 6px',
+                              borderRadius: 999,
+                            }}
                           >
-                            Move → {x.label}
-                          </button>
-                        ))}
+                            {t.source}
+                          </span>
+                        ) : null}
+                        <span style={{ fontSize: 11, color: '#748094' }}>
+                          {new Date(t.updatedAt).toLocaleString('en-US', { timeZone: 'America/Chicago' })}
+                        </span>
+                        <span style={{ fontSize: 11, color: '#9aa4b2' }}>status: {t.status}</span>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {t.details ? (
+                        <button
+                          onClick={() => setOpenId(isOpen ? null : t.id)}
+                          style={{ border: '1px solid #223043', borderRadius: 10, background: '#0f1620', color: '#e6edf3', padding: '6px 10px', fontSize: 12 }}
+                        >
+                          {isOpen ? 'Hide' : 'Details'}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  {isOpen && t.details ? (
+                    <pre
+                      style={{
+                        whiteSpace: 'pre-wrap',
+                        margin: '10px 0 0',
+                        fontSize: 12,
+                        color: '#cbd5e1',
+                        background: '#0f1620',
+                        border: '1px solid #223043',
+                        borderRadius: 10,
+                        padding: 10,
+                        maxHeight: 260,
+                        overflow: 'auto',
+                      }}
+                    >
+                      {t.details}
+                    </pre>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </section>
