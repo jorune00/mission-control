@@ -6,6 +6,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/jorune00/.openclaw/workspace/mission-control
+# Ensure user-installed CLIs are visible (openclaw lives in ~/.npm-global/bin)
+Environment=PATH=/home/jorune00/.npm-global/bin:/usr/local/bin:/usr/bin
 Environment=HOST=0.0.0.0
 Environment=PORT=3030
 # Load Basic Auth + DATABASE_URL and other settings
