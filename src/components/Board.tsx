@@ -183,11 +183,21 @@ export default function Board() {
 
         {recurring.length ? (
           <div style={{ overflowX: 'auto', marginTop: 8 }}>
-            <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, color: '#cbd5e1' }}>
+            <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, color: '#cbd5e1' }}>
               <thead>
                 <tr>
                   {['Name', 'Schedule', 'Next', 'Last', 'Status'].map((h) => (
-                    <th key={h} style={{ textAlign: 'left', padding: '8px 10px', borderBottom: '1px solid #223043', color: '#9aa4b2', fontWeight: 700 }}>
+                    <th
+                      key={h}
+                      style={{
+                        textAlign: 'left',
+                        padding: '8px 10px',
+                        borderBottom: '1px solid #223043',
+                        color: '#9aa4b2',
+                        fontWeight: 700,
+                        width: h === 'Name' ? '50%' : h === 'Schedule' ? '24%' : h === 'Status' ? '10%' : '8%',
+                      }}
+                    >
                       {h}
                     </th>
                   ))}
@@ -196,7 +206,7 @@ export default function Board() {
               <tbody>
                 {recurring.map((r, idx) => (
                   <tr key={idx}>
-                    <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)' }}>{r.name}</td>
+                    <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</td>
                     <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)' }}>{r.schedule}</td>
                     <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)' }}>{r.next}</td>
                     <td style={{ padding: '8px 10px', borderBottom: '1px solid rgba(34,48,67,0.6)' }}>{r.last}</td>
