@@ -1,0 +1,21 @@
+[Unit]
+Description=Mission Control (Next.js)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/jorune00/.openclaw/workspace/mission-control
+Environment=HOST=0.0.0.0
+Environment=PORT=3030
+# Load Basic Auth + DATABASE_URL and other settings
+EnvironmentFile=/home/jorune00/.openclaw/workspace/mission-control/.env
+ExecStart=/usr/bin/npm run start
+Restart=always
+RestartSec=2
+
+# Avoid runaway resource usage
+MemoryMax=700M
+
+[Install]
+WantedBy=default.target
