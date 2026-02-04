@@ -71,8 +71,8 @@ export default function Board() {
 
     alerts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
-    return { groupedHuman: showSystem ? base : human, alertsList: alerts };
-  }, [tasks, showSystem]);
+    return { groupedHuman: human, alertsList: alerts };
+  }, [tasks]);
 
   async function refresh() {
     setLoading(true);
@@ -157,7 +157,7 @@ export default function Board() {
           </button>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: '#9aa4b2', marginLeft: 4 }}>
             <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} />
-            Show system/alert tasks
+            Show alerts panel
           </label>
         </div>
         <textarea
@@ -324,6 +324,10 @@ export default function Board() {
         <div style={{ fontSize: 12, color: '#9aa4b2', marginBottom: 12 }}>
           From collectors (openclaw logs/cron, git, email). These are separate from your normal task list.
         </div>
+
+        {!showSystem ? (
+          <div style={{ fontSize: 12, color: '#9aa4b2' }}>Alerts panel hidden (toggle “Show alerts panel” to view).</div>
+        ) : (
         <div style={{ border: '1px solid #223043', borderRadius: 12, padding: 10, background: '#0b0f14' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <div style={{ fontWeight: 700 }}>Alerts</div>
@@ -392,6 +396,7 @@ export default function Board() {
             })}
           </div>
         </div>
+        )}
       </div>
     </section>
   );
