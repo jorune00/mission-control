@@ -41,16 +41,17 @@ export async function GET() {
     if (headerIdx === -1) return NextResponse.json({ ok: true, rows: [] as CronRow[] });
 
     const headerLine = lines[headerIdx];
-    const starts = findColStarts(headerLine, ['Name', 'Schedule', 'Next', 'Last', 'Status']);
+    const starts = findColStarts(headerLine, ['Name', 'Schedule', 'Next', 'Last', 'Status', 'Target']);
 
     const sName = starts['Name'];
     const sSchedule = starts['Schedule'];
     const sNext = starts['Next'];
     const sLast = starts['Last'];
     const sStatus = starts['Status'];
+    const sTarget = starts['Target'];
 
     // If any required column is missing, bail out cleanly.
-    if ([sName, sSchedule, sNext, sLast, sStatus].some((n) => n < 0)) {
+    if ([sName, sSchedule, sNext, sLast, sStatus, sTarget].some((n) => n < 0)) {
       return NextResponse.json({ ok: true, rows: [] as CronRow[] });
     }
 
@@ -65,7 +66,7 @@ export async function GET() {
       const schedule = slice(l, sSchedule, sNext);
       const next = slice(l, sNext, sLast);
       const last = slice(l, sLast, sStatus);
-      const status = slice(l, sStatus);
+      const status = slice(l, sStatus, sTarget);
 
       if (!name && !schedule) continue;
       rows.push({ name, schedule, next, last, status });
